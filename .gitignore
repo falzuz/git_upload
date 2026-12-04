@@ -3,3 +3,12 @@ DATA/
 tmp/
 tests/
 __pycache__/
+
+# Generated simulation binaries, build manifests and Slurm logs
+bosegascl[0-9]*
+2D_bosegascl[0-9]*
+build_einc_*.csv
+build_mu_*.csv
+.build-einc-*/
+.build-*/
+*.out

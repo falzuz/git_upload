@@ -11,8 +11,8 @@
 #define  TAUSIZE	 28
 
 #define  EPS	 0.008
-#define  MU	 3.0
-#define  G	 0.42282
+#define  MU	 2.5
+#define  G	 0.41463
 #define  M	 1.4948
 #define  SIGMA	 0.87266
 
@@ -23,11 +23,12 @@
 
 //numerical parameters
 
-#define STEPS  300100
+#define STEPS  3000000
 #define DT     0.01
-#define SNAPSHOT_TRIGGER   100000
+#define SNAPSHOT_TRIGGER   10000
 #define EVALUATE_TRIGGER   1000
-#define RAW_TRIGGER        100000
+#define RAW_TRIGGER        20000
+#define RAW_START          250000
 
 
 

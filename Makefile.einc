@@ -1,0 +1,14 @@
+NVCC ?= nvcc
+ARCH ?= sm_80
+TARGET ?= bosegascl0
+SEED ?= 1948175546068024
+CUDA_LIB_DIR ?= /opt/spack_views/ido/targets/x86_64-linux/lib
+NVCCFLAGS ?= -std=c++17 -Wno-deprecated-gpu-targets
+
+.PHONY: all FORCE
+all: $(TARGET)
+
+$(TARGET): main.cu Parameters.h Helpers.cu Lattice.cu Propagator.cu Observables.cu SaveResults.cu BinaryIO.h FORCE
+	$(NVCC) $(NVCCFLAGS) -arch=$(ARCH) -DSIMULATION_SEED=$(SEED)ULL -L$(CUDA_LIB_DIR) -Xlinker -rpath -Xlinker $(CUDA_LIB_DIR) -o $@ main.cu -lcurand -lcufft -lstdc++fs
+
+FORCE:

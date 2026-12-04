@@ -1,3 +1,6 @@
+#include "BinaryIO.h"
+#include <vector>
+
 //checks whether a folder exists
 bool folder_exists(string foldername)
 {
@@ -27,8 +30,8 @@ class SaveResults
 		bool make_directory(string dirname);
 		bool make_directory_rawdata();
 		void save_parameters();
-		void save_snapshot();
-		void save_lattice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug);
+		void save_snapshot(int step);
+		void save_lattice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, int step);
 		void save_lattice_slice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, int tauindex);
 		void save_lattice_slices(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, int min_tauindex,int max_tauindex);
 		void read_lattice_slice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, string filename);
@@ -123,12 +126,15 @@ void SaveResults::save_parameters()
 		  <<"steps\t"<<STEPS<<endl
 		  <<"SNAPSHOT_TRIGGER\t"<<SNAPSHOT_TRIGGER<<endl
 		  <<"EVALUATE_TRIGGER\t"<<EVALUATE_TRIGGER<<endl
+		  <<"RAW_TRIGGER\t"<<RAW_TRIGGER<<endl
+		  <<"RAW_START\t"<<RAW_START<<endl
+		  <<"binary_format\tBCLBIN01"<<endl
 		  <<"seed\t"<<seedvalue;
 	output.close();
 	cout<<"Saved parameters"<<endl;
 }
 
-void SaveResults::save_snapshot()
+void SaveResults::save_snapshot(int step)
 {
 	int number=obs->get_counter();
 	//if (number == 0) return; // No measurements to average yet.
@@ -302,50 +308,16 @@ void SaveResults::save_snapshot()
 		*/
 	}
 
-	//  DENSITY TOT (not angular averaging)
+	// Preserve the existing cumulative density calculation; change only storage.
 	if(which.density_tot)
 	{
-		fstream output;
-		stringstream temp;
-
-		temp<<directory<<"/Density_tot.txt";		
-		output.open(temp.str(),fstream::app);
-		double *density_tot=new double[XSIZE*YSIZE*ZSIZE];
-		obs->write_density_tot(density_tot);
-		for(int i=0; i<XSIZE*YSIZE*ZSIZE; i++)
-		{
-			output<<density_tot[i]<<"\t";
-		}
-		output<<endl;
-		if(output.good())
-		{
-			cout<<"Saved real-space density at time "<<number<<endl;
-		}
-		else
-		{
-			cout<<"Saving real-space density at time "<<number<<" failed"<<endl;
-		}
-		output.close();
-
-		/*OLD
-		temp<<directory<<"/Spectrum_tot_"<<number<<".txt";		
-		output.open(temp.str(),fstream::out);
-		double *density_tot=new double[XSIZE*YSIZE*ZSIZE];
-		obs->write_density_tot(density_tot);
-		for(int i=0; i<XSIZE*YSIZE*ZSIZE; i++)
-		{
-			output<<density_tot[i]<<endl;
-		}
-		if(output.good())
-		{
-			cout<<"Saved real-space density at time "<<number<<endl;
-		}
-		else
-		{
-			cout<<"Saving real-space density at time "<<number<<" failed"<<endl;
-		}
-		output.close();
-		 */
+        std::vector<double> density_tot(std::size_t(XSIZE)*YSIZE*ZSIZE);
+        obs->write_density_tot(density_tot.data());
+        const string filename = directory + "/Density_tot_step_" + to_string(step) + ".bin";
+        binary_io::write_snapshot(filename,
+            binary_io::header(2, step, number, seedvalue),
+            density_tot.data(), density_tot.size()*sizeof(double));
+        cout << "Saved real-space density at step " << step << " to " << filename << endl;
 	}
 
 	// ANOMALOUS SPETRUM 
@@ -634,26 +606,14 @@ void SaveResults::save_snapshot()
 	}
 }
 
-void SaveResults::save_lattice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug)
+void SaveResults::save_lattice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, int step)
 {
-	int number=obs->get_counter();
-	
-	complex <double> *data1, *data2;
-	data1=lattice->get_pointer();
-	data2=lattice_conjug->get_pointer();
-	
-	fstream output;
-	stringstream temp;
-	temp<<directory_rawdata<<"/Lattice_"<<number<<".txt";		
-	output.open(temp.str(),fstream::out);
-	
-	for(int i=0; i < lattice->get_length(); i++)
-	{
-		output<<data1[i]<<endl;
-		output<<data2[i]<<endl;
-	}
-	
-	output.close();
+    const string filename = directory_rawdata + "/Lattice_step_" + to_string(step) + ".bin";
+    const std::size_t bytes = std::size_t(lattice->get_length())*sizeof(complex<double>);
+    binary_io::write_snapshot(filename,
+        binary_io::header(1, step, obs->get_counter(), seedvalue),
+        lattice->get_pointer(), bytes, lattice_conjug->get_pointer(), bytes);
+    cout << "Saved lattice at step " << step << " to " << filename << endl;
 }
 
 void SaveResults::save_lattice_slice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, int tauindex)
@@ -677,8 +637,8 @@ void SaveResults::save_lattice_slice(ComplexLatticeHost *lattice, ComplexLattice
 			{
 				for(int zindex=0; zindex < ZSIZE; zindex++)
 				{
-						output<<data1[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<endl;
-						output<<data2[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<endl;
+						output<<data1[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<'\n';
+						output<<data2[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<'\n';
 				}
 			}
 		}
@@ -718,8 +678,8 @@ void SaveResults::save_lattice_slices(ComplexLatticeHost *lattice, ComplexLattic
 			{
 				for(int zindex=0; zindex < ZSIZE; zindex++)
 				{
-						output<<data1[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<endl;
-						output<<data2[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<endl;
+						output<<data1[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<'\n';
+						output<<data2[compindex*TAUSIZE*XSIZE*YSIZE*ZSIZE+tauindex*XSIZE*YSIZE*ZSIZE+xindex*YSIZE*ZSIZE+yindex*ZSIZE+zindex]<<'\n';
 				}
 			}
 		}
@@ -774,30 +734,26 @@ void SaveResults::read_lattice_slice(ComplexLatticeHost *lattice, ComplexLattice
 
 void SaveResults::read_lattice(ComplexLatticeHost *lattice, ComplexLatticeHost *lattice_conjug, string filename)
 {
-	complex <double> *data1, *data2;
-	data1=lattice->get_pointer();
-	data2=lattice_conjug->get_pointer();
-	
-	fstream input;		
-	input.open(filename,fstream::in);
-
-	if (!input) { // Check if the file opened successfully
-    	cerr << "File not found!" << endl;
-        exit(1);
+    std::ifstream input;
+    input.exceptions(std::ios::failbit | std::ios::badbit);
+    input.open(filename, std::ios::binary);
+    if (std::filesystem::path(filename).extension() == ".bin") {
+        const auto h = binary_io::read_header(input);
+        const auto expected = binary_io::header(1, 0, 0, 0);
+        // Allow different MU/DT for continuation, but require identical dimensions.
+        for (std::size_t i = 0; i < 6; ++i)
+            if (h.integers[i] != expected.integers[i])
+                throw std::runtime_error("Lattice type/dimensions do not match Parameters.h");
+        const std::size_t bytes = std::size_t(lattice->get_length())*sizeof(complex<double>);
+        if (std::filesystem::file_size(filename) != binary_io::header_bytes + 2*bytes)
+            throw std::runtime_error("Truncated or oversized lattice snapshot");
+        binary_io::read_data(input, lattice->get_pointer(), bytes);
+        binary_io::read_data(input, lattice_conjug->get_pointer(), bytes);
+    } else {
+        // Legacy interleaved text format remains readable.
+        for (int i = 0; i < lattice->get_length(); ++i)
+            input >> lattice->get_pointer()[i] >> lattice_conjug->get_pointer()[i];
     }
-
-	complex <double> temp1,temp2;
-	
-	for(int i=0; i < lattice->get_length(); i++)
-	{
-		
-		input>>temp1; input>>temp2;
-		
-		data1[i] = temp1;
-		data2[i] = temp2;
-	}
-
-	input.close();
 }
 
 void SaveResults::save_lattice_Spatial(ComplexLatticeSpatialHost *lattice, ComplexLatticeSpatialHost *lattice_conjug)
@@ -817,8 +773,8 @@ void SaveResults::save_lattice_Spatial(ComplexLatticeSpatialHost *lattice, Compl
 	
 	for(int i=0; i < lattice->get_length(); i++)
 	{
-		output<<data1[i]<<endl;
-		output<<data2[i]<<endl;
+		output<<data1[i]<<'\n';
+		output<<data2[i]<<'\n';
 	}
 	
 	output.close();

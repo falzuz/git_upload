@@ -7,7 +7,7 @@ NVCCFLAGS ?= -std=c++17 -Wno-deprecated-gpu-targets
 .PHONY: all FORCE
 all: $(TARGET)
 
-$(TARGET): main.cu Parameters.h Helpers.cu Lattice.cu Propagator.cu Observables.cu SaveResults.cu FORCE
+$(TARGET): main.cu Parameters.h Helpers.cu Lattice.cu Propagator.cu Observables.cu SaveResults.cu BinaryIO.h FORCE
 	$(NVCC) $(NVCCFLAGS) -arch=$(ARCH) -DSIMULATION_SEED=$(SEED)ULL -o $@ main.cu -lcurand -lcufft -lstdc++fs
 
 FORCE:

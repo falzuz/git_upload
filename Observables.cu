@@ -1,3 +1,18 @@
+#include <vector>
+#include <cstring>
+#include <cstdlib>
+#include <iostream>
+
+// Stop on CUDA failures before accumulating a density measurement.
+static void check_density_cuda(cudaError_t status, const char* operation)
+{
+    if (status != cudaSuccess) {
+        std::cerr << "Density measurement failed during " << operation << ": "
+                  << cudaGetErrorString(status) << std::endl;
+        std::exit(EXIT_FAILURE);
+    }
+}
+
 struct which_observables{
 	bool n_tot;			    //total particle number
 	bool P2;					//square of total momentum, needed for the evaluatoin of the superfluid density
@@ -751,6 +766,10 @@ class Observables
 		double *density_tot;
 		
 		double *density_tot_dev;
+        // Reused host buffer; preserves the existing CPU accumulation order.
+        std::vector<double> density_transfer;
+        bool density_transfer_check = false;
+        bool density_transfer_checked = false;
 		
 		//anomalous spectrum <a_{k}a_{-k}>
 		double *anomalous_spectrum_dev;
@@ -845,7 +864,12 @@ Observables::Observables(ComplexLattice *fields, ComplexLattice *fields_conjug, 
 	//real-space density 
 	if(which.density_tot)
 	{
-		cudaMalloc(&density_tot_dev,XSIZE*YSIZE*ZSIZE*sizeof(double));
+        const std::size_t count = std::size_t(XSIZE)*YSIZE*ZSIZE;
+        density_transfer.resize(count);
+        check_density_cuda(cudaMalloc(&density_tot_dev, count*sizeof(double)),
+                           "density buffer allocation");
+        const char* verify = std::getenv("DENSITY_TRANSFER_CHECK");
+        density_transfer_check = verify && std::strcmp(verify, "1") == 0;
 
 		density_tot=new double [XSIZE*YSIZE*ZSIZE];
 
@@ -1152,14 +1176,50 @@ void Observables::evaluate()
 	
 	if(which.density_tot)
 	{
-		set_multiple_device_variables(density_tot_dev,0.,XSIZE*YSIZE*ZSIZE);
-		cudaDeviceSynchronize();
-		evaluate_density_realspace<<<dimgrid,dimblock>>>(psi_conjugate->get_pointer(), psi->get_pointer(), density_tot_dev);
-		cudaDeviceSynchronize();
-		for(int i=0; i<XSIZE*YSIZE*ZSIZE; i++)
-		{
-			density_tot[i]+=get_device_variable(density_tot_dev+i);
-		}
+        const std::size_t count = density_transfer.size();
+        const std::size_t bytes = count*sizeof(double);
+        const bool verify = density_transfer_check && !density_transfer_checked;
+        check_density_cuda(cudaGetLastError(), "pending CUDA error before density");
+        check_density_cuda(cudaDeviceSynchronize(), "work preceding density");
+        // All-zero bytes represent +0.0 for the doubles used by this simulation.
+        check_density_cuda(cudaMemset(density_tot_dev, 0, bytes), "density zeroing");
+        check_density_cuda(cudaDeviceSynchronize(), "density zeroing completion");
+        if (verify) {
+            check_density_cuda(cudaMemcpy(density_transfer.data(), density_tot_dev,
+                                         bytes, cudaMemcpyDeviceToHost), "zeroing verification copy");
+            const double zero = 0.;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (std::memcmp(&density_transfer[i], &zero, sizeof(double)) != 0) {
+                    std::cerr << "Density zeroing mismatch at index " << i << std::endl;
+                    std::exit(EXIT_FAILURE);
+                }
+            }
+        }
+        evaluate_density_realspace<<<dimgrid,dimblock>>>(psi_conjugate->get_pointer(), psi->get_pointer(), density_tot_dev);
+        check_density_cuda(cudaGetLastError(), "density kernel launch");
+        check_density_cuda(cudaDeviceSynchronize(), "density kernel execution");
+        check_density_cuda(cudaMemcpy(density_transfer.data(), density_tot_dev,
+                                     bytes, cudaMemcpyDeviceToHost), "bulk density transfer");
+        if (verify) {
+            // Compare against the old element-by-element transfer on the SAME
+            // completed kernel result, without rerunning its atomic additions.
+            for (std::size_t i = 0; i < count; ++i) {
+                double scalar;
+                check_density_cuda(cudaMemcpy(&scalar, density_tot_dev+i, sizeof(double),
+                                             cudaMemcpyDeviceToHost), "scalar verification copy");
+                if (std::memcmp(&scalar, &density_transfer[i], sizeof(double)) != 0) {
+                    std::cerr << "Density transfer mismatch at index " << i << std::endl;
+                    std::exit(EXIT_FAILURE);
+                }
+            }
+            density_transfer_checked = true;
+            std::cout << "Density transfer check passed: zeroing verified and " << count
+                      << " values matched bit-for-bit on the same GPU result." << std::endl;
+        }
+        for(int i=0; i<XSIZE*YSIZE*ZSIZE; i++)
+        {
+            density_tot[i]+=density_transfer[i];
+        }
 	}
 	
 	

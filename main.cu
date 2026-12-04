@@ -69,7 +69,7 @@ int main(int argc, char** argv)
 	which.dd_y		=	false	;
 	which.dd_x		=	false	;
 	which.anomalous_spectrum	=	false	;
-	which.density_tot=	false	;
+	which.density_tot=	true	;
 	which.spectrum_tot=	false	;
 	which.drift		=	false	;
 	which.max_momentum= M_PI * sqrt(3.0);
@@ -149,35 +149,29 @@ int main(int argc, char** argv)
 
 	
 	
-	for(int i=0; i<STEPS; i++)
+	// Count completed propagation steps; evaluate before writing averages.
+	for(int step=1; step<=STEPS; ++step)
 	{
-		if(i%SNAPSHOT_TRIGGER==0||i==1)
-		{
-			save->save_snapshot();
-		}
-		
-		
-		if(i%RAW_TRIGGER==0 && i >= 1) //|| i>= STEPS-SNAPSHOT_TRIGGER)
-		{
-		    fields_host->copy_from_device(fields);
-		    fields_conjug_host->copy_from_device(fields_conjug);
-		    save->save_lattice(fields_host,fields_conjug_host);
-		} 
-        
-		
 		prop->propagate();
-		//prop->propagate_without_noise(1.);
 
-		
-		if(i%EVALUATE_TRIGGER==0){
+		if(step%EVALUATE_TRIGGER==0){
 			obs->evaluate();
 		}
-		
-  
+
+		if(step%SNAPSHOT_TRIGGER==0 && obs->get_counter()>0){
+			save->save_snapshot(step);
+		}
+
+		if(step>=RAW_START && (step-RAW_START)%RAW_TRIGGER==0){
+			fields_host->copy_from_device(fields);
+			fields_conjug_host->copy_from_device(fields_conjug);
+			save->save_lattice(fields_host,fields_conjug_host,step);
+		}
 	}
-	
-	
-	save->save_snapshot();
+
+	if(STEPS%SNAPSHOT_TRIGGER!=0 && obs->get_counter()>0){
+		save->save_snapshot(STEPS);
+	}
 
 	cout<<"Finished simulation after computation time of "<<time(NULL)-timer<<" seconds."<<endl;
 
