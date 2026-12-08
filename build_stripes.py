@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--series", choices=["eps008", "50nK"], default="eps008",
-                    help="eps008 uses EPS=0.08 and exploratory bare couplings")
+                    help="default: EPS=0.008, TAUSIZE=28 (67.75 nK); 50nK is optional")
 parser.add_argument("--mu", type=float, nargs="+", default=[2.5],
                     help="Grand-canonical trial values; tune with measured total N")
 parser.add_argument("--out", type=Path, default=Path("stripe_builds"))
@@ -19,11 +19,11 @@ parser.add_argument("--prepare-only", action="store_true")
 args = parser.parse_args()
 if not all(math.isfinite(mu) and mu > 0 for mu in args.mu):
     parser.error("mean-field initialization needs positive finite MU")
-# Bare G for EPS=0.08 has no inverse in the notebook's validated domain.
-# Bracket the original G by 5 percent. No physical a_s assigned.
+# Couplings from stripe_conversion.ipynb for the selected imaginary-time step.
 if args.series == "eps008":
-    eps = 0.08
-    contacts = [(f"bare{i}", 0.41463*f) for i, f in enumerate([.95, 1, 1.05])]
+    eps = 0.008
+    contacts = [("91a0", .42667675108055547), ("98a0", .4590739542875992),
+                ("99a0", .4637177475688917)]
 else:
     eps = 0.010840385105232058
     # stripe_conversion.ipynb, 64^3 and 32^3 Born sums
