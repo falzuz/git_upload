@@ -10,15 +10,15 @@
 #define  ZSIZE	 84
 #define  TAUSIZE	 28
 
-#define  EPS	 0.008
+#define  EPS	 0.008742246052606496
 #define  MU	 2.5
-#define  G	 0.41463
-#define  M	 1.4948
+#define  G	 np.float64(0.45915613788406034)
+#define  M	 np.float64(1.673791652990819)
 #define  SIGMA	 0.87266
 
-#define  OMEGAX	 0.00306
+#define  OMEGAX	 np.float64(0.0038024999999999995)
 #define  OMEGAY	 0.001
-#define  OMEGAZ	 0.03752
+#define  OMEGAZ	 np.float64(0.023522499999999995)
 
 
 //numerical parameters
